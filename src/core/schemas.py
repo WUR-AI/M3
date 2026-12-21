@@ -18,7 +18,7 @@ class Task(BaseModel):
     A single, executable step in the agent's plan.
 
     Attributes:
-        task: A specific and single task to be performed, e.g., 'get_row_count'.
+        task: A short instruction for the player, e.g., 'Detect spatial and temporal columns and calculate their extents'.
         player: The name of the player role responsible for executing this task, e.g., 'data_analyst'.
         rationale: The reasoning for why this step is necessary.
         target_resources: List of resource names this step should operate on. Empty means all resources or context-level operation.
@@ -27,7 +27,7 @@ class Task(BaseModel):
     """
 
     task: str = Field(
-        description="A specific and single task to be performed, e.g., 'get_row_count'."
+        description="A short instruction for the player, e.g., 'Detect spatial and temporal columns and calculate their extents'."
     )
     player: str = Field(
         description="The name of the player role responsible for executing this task, e.g., 'data_analyst'."

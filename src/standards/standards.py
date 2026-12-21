@@ -146,47 +146,19 @@ def is_croissant_standard(standard_name: Optional[str]) -> bool:
 def planning_metadata_standard(
     metadata_standard: str, metadata_standard_name: Optional[str] = None
 ) -> str:
-    """Add a short planner directive when the active standard needs special routing."""
+    """Label the active standard. Player choice stays in the planning prompt."""
     if metadata_standard_name == "pangaea_descriptive_technical_standard":
         return (
             "ACTIVE STANDARD: pangaea_descriptive_technical_standard.\n"
-            "Extract exactly seven fields: name, description, keywords, "
+            "Extract exactly these fields: name, description, keywords, "
             "spatialCoverage, temporalCoverage, spatial, temporal.\n"
-            "Use dataset_schema_preview first, spatial_temporal_specialist "
-            "before the final step, and metadata_generator last. The final "
-            "step must read their artifacts and metadata_standard, then produce "
-            "only metadata_output. Do not create filesets or recordsets.\n\n"
+            "Do not create filesets or recordsets. "
+            "The final player must be metadata_generator.\n\n"
             f"{metadata_standard}"
         )
-    if metadata_standard_name == "croissant_inaturalist_standard":
-        return (
-            "ACTIVE STANDARD: croissant_inaturalist_standard.\n"
-            "This standard requires ONLY spatialCoverage and temporalCoverage.\n"
-            "Use exactly 2 steps: spatial_temporal_specialist, then "
-            "croissant_inaturalist_metadata_generator as the final step (never "
-            "croissant_metadata_generator, dataset_schema_preview, or "
-            "relationship_analyst).\n\n"
-            f"{metadata_standard}"
-        )
-    if metadata_standard_name == "croissant_pangaea_standard":
-        return (
-            "ACTIVE STANDARD: croissant_pangaea_standard.\n"
-            "This standard requires ONLY name, description, and keywords.\n"
-            "Use exactly 4 steps: dataset_schema_preview → relationship_analyst → "
-            "spatial_temporal_specialist → croissant_pangaea_metadata_generator as "
-            "the final step (never croissant_metadata_generator, "
-            "croissant_inaturalist_metadata_generator, or data_analyst).\n\n"
-            f"{metadata_standard}"
-        )
-    if not is_croissant_standard(metadata_standard_name):
+    if not metadata_standard_name:
         return metadata_standard
-    return (
-        "ACTIVE STANDARD: croissant_standard_subset (treat as a Croissant task).\n"
-        "Use the Croissant player order: dataset_schema_preview, then "
-        "relationship_analyst, then spatial_temporal_specialist (if spatial/temporal "
-        "fields apply), then croissant_metadata_generator as the final step.\n\n"
-        f"{metadata_standard}"
-    )
+    return f"ACTIVE STANDARD: {metadata_standard_name}.\n\n{metadata_standard}"
 
 
 # =============================================================================

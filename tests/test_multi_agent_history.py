@@ -1,6 +1,9 @@
 """Regression tests for evidence continuity across tool and debate rounds."""
 
 import json
+import tempfile
+import unittest
+from pathlib import Path
 from threading import Barrier
 
 from langchain_core.messages import AIMessage, ToolMessage
@@ -9,7 +12,8 @@ from langchain_core.tools import tool
 from src.core.run_trace import RunTraceRecorder
 from src.core.schemas import ExecutionResult, Plan, Task
 from src.context.base_context import ContextType
-from src.orchestrator.plan_executor import PlanExecutor
+import src.orchestrator.plan_executor as plan_executor
+from src.orchestrator.plan_executor import PlanExecutor, inputs_with_prior_artifacts
 from src.orchestrator.orchestrator import Orchestrator
 from src.orchestrator.utils import apply_verified_coverage, verified_tool_observations
 from src.orchestrator.step_executor import get_step_execution_graph
@@ -356,6 +360,80 @@ def test_executor_passes_tool_evidence_to_final_output(monkeypatch, tmp_path):
     assert captured_states[1]["workspace"]["_verified_evidence"][0]["tool"] == "get_temporal_extent"
     events = [json.loads(line) for line in (tmp_path / "coverage.jsonl").read_text().splitlines()]
     assert any(event["event"] == "metadata_correction" for event in events)
+
+
+class TestPriorArtifacts(unittest.TestCase):
+    def test_declared_inputs_stay_and_missing_prior_artifacts_are_added(self):
+        delivered = inputs_with_prior_artifacts(
+            {"schema": "schema_preview", "metadata_standard": "metadata_standard"},
+            ["schema_preview", "spatial_temporal_data"],
+        )
+        self.assertEqual(delivered, {
+            "schema": "schema_preview",
+            "metadata_standard": "metadata_standard",
+            "spatial_temporal_data": "spatial_temporal_data",
+        })
+
+    def test_executor_gives_later_steps_every_prior_artifact(self):
+        plan = Plan(steps=[
+            Task(task="Inspect columns", player="dataset_schema_preview",
+                 rationale="source", outputs=["schema_preview"]),
+            Task(task="Measure extents", player="spatial_temporal_specialist",
+                 rationale="coverage", inputs={"schema": "schema_preview"},
+                 outputs=["spatial_temporal_data"]),
+            Task(task="Generate metadata", player="metadata_generator",
+                 rationale="finish",
+                 inputs={"spatial_temporal": "spatial_temporal_data",
+                         "metadata_standard": "metadata_standard"},
+                 outputs=["metadata_output"]),
+        ])
+
+        class PassingGraph:
+            calls = 0
+
+            def invoke(self, state):
+                self.calls += 1
+                outputs = [
+                    {"schema_preview": "columns"},
+                    {"spatial_temporal_data": "extents"},
+                    {"metadata_output": {"name": "sample"}},
+                ][self.calls - 1]
+                return {
+                    "produced_artifacts": outputs,
+                    "consolidated_result": "ok",
+                    "current_debate_round": 0,
+                    "debate_log": [],
+                    "player_results": [],
+                }
+
+        captured_steps = []
+
+        def capture_state(**kwargs):
+            captured_steps.append(kwargs["step_dict"])
+            return {}
+
+        saved = plan_executor.create_step_state
+        plan_executor.create_step_state = capture_state
+        try:
+            executor = PlanExecutor("single")
+            executor.step_graph = PassingGraph()
+            with tempfile.TemporaryDirectory() as directory:
+                result = executor.execute(
+                    plan, MinimalContext(), "dataset", "{}",
+                    recorder=RunTraceRecorder(Path(directory) / "prior.jsonl"),
+                )
+        finally:
+            plan_executor.create_step_state = saved
+
+        self.assertTrue(result.success)
+        self.assertEqual(captured_steps[1]["inputs"]["schema"], "schema_preview")
+        self.assertEqual(
+            captured_steps[2]["inputs"]["spatial_temporal"], "spatial_temporal_data"
+        )
+        self.assertEqual(captured_steps[2]["inputs"]["schema_preview"], "schema_preview")
+        self.assertEqual(
+            captured_steps[2]["inputs"]["metadata_standard"], "metadata_standard"
+        )
 
 
 def test_orchestrator_records_planning_io_and_exposes_trace(monkeypatch, tmp_path):

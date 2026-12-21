@@ -40,6 +40,7 @@ include = [
   "demo/**/*.py",
   "examples/**/*.py",
   "tests/**/*.py",
+  "genai_unit_tests/**/*.py",
 ]
 
 exclude = [
@@ -51,6 +52,9 @@ exclude = [
 [dependency-groups]
 demo = [
     "streamlit>=1.57.0",
+]
+notebook = [
+    "ipykernel>=6",
 ]
 docs = [
     "myst-parser>=2,<4",

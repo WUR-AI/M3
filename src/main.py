@@ -2,19 +2,24 @@
 Main entry point for the Metadata Agent application.
 
 This script uses the Orchestrator with planning + parallel execution + debate
-to extract metadata from datasets.
+to extract metadata from datasets. ``--session`` runs one async tool loop
+instead, and writes the conversation to a JSONL session file.
 
 Example Usage:
     # Single CSV file
     python -m src.main --source ./data/my_data.csv --topology default
-    
+
     # Directory of CSVs
     python -m src.main --source ./data/my_dataset/ --topology default
-    
+
     # SQLite database
     python -m src.main --source ./data/mydb.sqlite --metadata-standard relational
+
+    # Single session loop
+    python -m src.main --session --source ./data/my_data.csv --metadata-standard dummy_standard
 """
 import argparse
+import asyncio
 import logging
 import os
 import sys
@@ -23,10 +28,11 @@ from pprint import pprint
 # Add the project root to the Python path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from src.standards import METADATA_STANDARDS, load_metadata_standard
+from src.standards import load_metadata_standard
 from src.topology import EXECUTION_TOPOLOGIES
 from src.orchestrator import Orchestrator
 from src.context import create_context
+from src.session import SessionError, resume_session, run_session
 from src.tui import run_tui  # Uncomment if TUI is implemented
 
 
@@ -46,13 +52,30 @@ def main():
         help=(
             "Path to the data source. Can be: "
             "a single CSV file, a directory of CSVs, or a SQLite database. "
-            "Required unless --tui is enabled."
+            "Required unless --tui or --resume is used."
         )
     )
     parser.add_argument(
         "--tui",
         action="store_true",
         help="Launch the Textual terminal UI.",
+    )
+    parser.add_argument(
+        "--session",
+        action="store_true",
+        help="Run one async session loop and save it as JSONL. Ignores --topology.",
+    )
+    parser.add_argument(
+        "--resume",
+        type=str,
+        default=None,
+        help="Continue an existing session file instead of starting the orchestrator.",
+    )
+    parser.add_argument(
+        "--message",
+        type=str,
+        default=None,
+        help="User message to append when resuming a session.",
     )
     
     # Configuration arguments
@@ -97,7 +120,17 @@ def main():
         level=getattr(logging, args.log_level),
         format='%(asctime)s - %(levelname)s - %(message)s'
     )
-    
+
+    if args.session and args.resume:
+        logging.error("--session and --resume cannot be used together.")
+        return
+    if args.message and not args.resume:
+        logging.error("--message requires --resume.")
+        return
+    if args.session or args.resume:
+        _run_session_cli(args)
+        return
+
     # Validate source exists
     if not args.source:
         logging.error("Missing required argument --source (or use --tui).")
@@ -173,6 +206,39 @@ def main():
     if result.final_metadata:
         print("\n--- Final Metadata ---")
         pprint(result.final_metadata)
+
+
+def _run_session_cli(args) -> None:
+    """Run or resume the single session loop. Topology is not consulted."""
+    try:
+        if args.session:
+            if not args.source:
+                logging.error("--session requires --source.")
+                return
+            if not os.path.exists(args.source):
+                logging.error("Source not found: %s", args.source)
+                return
+            result = asyncio.run(
+                run_session(
+                    args.source,
+                    args.metadata_standard,
+                    name=args.name,
+                )
+            )
+        else:
+            result = asyncio.run(resume_session(args.resume, message=args.message))
+    except SessionError as exc:
+        logging.error("%s", exc)
+        if exc.path is not None:
+            logging.error("Session file: %s", exc.path)
+        return
+    except (FileNotFoundError, ValueError) as exc:
+        logging.error("%s", exc)
+        return
+
+    print(f"Session: {result.path}")
+    print("\n--- Final Metadata ---")
+    pprint(result.metadata)
 
 
 if __name__ == "__main__":
