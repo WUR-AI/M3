@@ -6,7 +6,7 @@ PYTHON-VERSION := 3.11
 PYTHON := $(VENV)/bin/python
 RUFF := $(VENV)/bin/ruff
 
-.PHONY: help uv-setup uv-clean activate install-docs docs docs-update docs-clean install-demo demo docker-install-demo docker-run-demo docker-build docker-up docker-down docker-logs lint compile test ci
+.PHONY: help uv-setup uv-clean activate install-docs docs docs-update docs-clean install-demo install-notebook demo docker-install-demo docker-run-demo docker-build docker-up docker-down docker-logs lint compile test ci
 
 help:
 	@printf '%s\n' \
@@ -15,6 +15,7 @@ help:
 		'  make activate   - print the command to activate the virtual environment' \
 		'  make uv-clean   - clean the uv virtual environment and uv lock, keep pyproject.toml' \
 		'  make install-docs - build packages from . and install basic dependencies plus those under the docs group' \
+		'  make install-notebook - install the notebook group and register the metadata-agent kernel' \
 		'  make docs       - build the documentation and open it in the browser' \
 		'  make docs-update - update the documentation' \
 		'  make docs-clean - clean the generated documentation files' \
@@ -67,6 +68,10 @@ docs-clean:
 
 install-demo:
 	$(UV) sync --no-default-groups --group demo  # install dependencies for demo group
+
+install-notebook:
+	$(UV) sync --no-default-groups --group notebook
+	$(PYTHON) -m ipykernel install --user --name metadata-agent --display-name "Python (metadata-agent)"
 	
 demo: install-demo
 	$(UV) run --group demo streamlit run demo_app.py

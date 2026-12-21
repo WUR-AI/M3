@@ -46,6 +46,28 @@ def _empty_artifact(value: Any) -> bool:
     return False
 
 
+def inputs_with_prior_artifacts(
+    inputs: Optional[Dict[str, str]],
+    prior_artifacts: List[str],
+) -> Dict[str, str]:
+    """Give a step every artifact produced by earlier steps.
+
+    Declared inputs stay as the plan wrote them. An artifact already named
+    as one of those values is not added a second time. Seeded workspace
+    entries, including metadata_standard, are not generated artifacts and
+    stay out unless the plan names them.
+    """
+    delivered = dict(inputs or {})
+    already = set(delivered.values())
+    for name in prior_artifacts:
+        if name in already:
+            continue
+        key = name if name not in delivered else f"prior_{name}"
+        delivered[key] = name
+        already.add(name)
+    return delivered
+
+
 class PlanExecutor:
     """
     Executes a complete plan using the specified topology.
@@ -156,6 +178,7 @@ class PlanExecutor:
         }
         step_results: List[StepResult] = []
         resource_metadata: Dict[str, Any] = {}
+        generated_artifacts: List[str] = []
 
         # Pre-populate with schema info
         try:
@@ -180,6 +203,12 @@ class PlanExecutor:
                 logging.info(f"Target resources: {target_resources}")
             elif context.is_multi_csv:
                 logging.info("Target resources: ALL (context-level)")
+            step_dict = {
+                **step_dict,
+                "inputs": inputs_with_prior_artifacts(
+                    step_dict.get("inputs"), generated_artifacts
+                ),
+            }
             recorder.record(
                 "step_start", step_index=step_index, task=task,
                 player=step_dict.get("player"), inputs=step_dict.get("inputs"),
@@ -262,6 +291,9 @@ class PlanExecutor:
 
                 # Update workspace with new artifacts
                 workspace.update(produced_artifacts)
+                for artifact_name in step_dict.get("outputs", []):
+                    if artifact_name not in generated_artifacts:
+                        generated_artifacts.append(artifact_name)
                 observations = verified_tool_observations(
                     final_step_state.get("player_results", []), step_index
                 )

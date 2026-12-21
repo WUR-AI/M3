@@ -31,10 +31,7 @@ from src.tools.context_tools import (
 )
 from src.topology import EXECUTION_TOPOLOGIES
 from src.orchestrator.plan_executor import PlanExecutor
-from src.orchestrator.prompts import (
-    get_multi_csv_planning_prompt,
-    get_single_csv_planning_prompt,
-)
+from src.orchestrator.prompts import get_planning_prompt
 from src.standards.standards import planning_metadata_standard
 from src.orchestrator.utils import (
     validate_plan_completion,
@@ -296,32 +293,15 @@ class Orchestrator:
         logging.info("  Resource count: %d", len(context.resources))
 
         try:
-            format_instructions = self.parser.get_format_instructions()
-            planning_prompt = (
-                get_multi_csv_planning_prompt() if is_multi_context
-                else get_single_csv_planning_prompt()
+            messages = get_planning_prompt().format_messages(
+                dataset_info=context_info,
+                dataset_name=context.name,
+                table_names=", ".join(context.resources),
+                file_type=context.context_type.value.upper(),
+                available_players=manifest,
+                metadata_standard=planner_standard,
+                format_instructions=self.parser.get_format_instructions(),
             )
-
-            if is_multi_context:
-                prompt_inputs = {
-                    "dataset_info": context_info,
-                    "dataset_name": context.name,
-                    "table_names": ", ".join(context.resources),
-                    "file_type": context.context_type.value.upper(),
-                    "available_players": manifest,
-                    "metadata_standard": planner_standard,
-                    "format_instructions": format_instructions,
-                }
-
-            else:
-                prompt_inputs = {
-                    "file_type": context.context_type.value.upper(),
-                    "available_players": manifest,
-                    "metadata_standard": planner_standard,
-                    "format_instructions": format_instructions,
-                }
-
-            messages = planning_prompt.format_messages(**prompt_inputs)
             if recorder is not None:
                 recorder.record(
                     "model_input", phase="planning", agent="orchestrator",
